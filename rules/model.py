@@ -224,7 +224,7 @@ def _parse_detections(raw, param_names) -> List[Detection]:
             raise SeanceModelError(
                 f"detections[{i}] ({event}): 'when' must be a non-empty string")
         try:
-            ast = compile_expr(when_str, param_names)
+            ast = compile_expr(when_str, param_names, scope="detection")
         except SeanceParseError as exc:
             raise SeanceModelError(
                 f"detections[{i}] ({event}): cannot parse predicate: {exc}"
@@ -255,7 +255,7 @@ def _parse_resolutions(raw, param_names) -> List[Resolution]:
             raise SeanceModelError(
                 f"resolutions[{i}] ({event}): 'when' must be a non-empty string")
         try:
-            ast = compile_expr(when_str, param_names)
+            ast = compile_expr(when_str, param_names, scope="resolution")
         except SeanceParseError as exc:
             raise SeanceModelError(
                 f"resolutions[{i}] ({event}): cannot parse predicate: {exc}"

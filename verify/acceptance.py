@@ -18,8 +18,15 @@ can modify the project:
                   stripped before comparing, so a generator cannot pass by
                   echoing the skeleton into a comment block.  This is the check
                   that catches a rule frozen into the generator.
+  G  TERM SCOPE   a built-in term used outside its context (pool terms in a
+                 resolution, entry terms in a detection) is refused when the
+                 skeleton is loaded, with the field, the term and its position.
+  H  PINE PROBE   out/sweep_bos_probe.pine carries the same event-logic block as
+                  out/sweep_bos.pine after three substitutions: price terms read
+                  the replayed candle, events stop after the last control candle,
+                  f_mark counts instead of drawing.
 
-Exit code 0 only if all four pass. Standard library only.
+Exit code 0 only if all checks pass. Standard library only.
 """
 import sys, os, json, shutil, subprocess, tempfile, pathlib, re
 
@@ -389,6 +396,112 @@ def main():
             say(True, f"all {len(all_preds)} predicates change the generated code",
                 "comments are stripped before comparing, so echoing the skeleton\n"
                 "into a comment block does not count as reaching the code")
+
+        # ---------- G. scope rules: out-of-scope terms are refused ----------
+        print()
+        print("G  TERM SCOPE - a built-in term used outside its context is refused")
+        print("   with the field, the term and its character position")
+        # pool_high/pool_low are detection-only; entry_high/entry_low/
+        # bars_since_entry are resolution-only.
+        DETECT_FORBIDDEN = ("entry_high", "entry_low", "bars_since_entry")
+        RESOLVE_FORBIDDEN = ("pool_high", "pool_low")
+        skel_g = json.loads((ROOT / SKEL).read_text())
+        scope_bad = []
+        scope_total = 0
+        for gi, d in enumerate(skel_g["detections"]):
+            for term in DETECT_FORBIDDEN:
+                scope_total += 1
+                w = fresh_copy(tmp, f"gd{gi}_{term}")
+                sk = json.loads((w / SKEL).read_text())
+                # the term starts at character 8 of the predicate
+                sk["detections"][gi]["when"] = f"close > {term}"
+                (w / SKEL).write_text(json.dumps(sk, indent=2))
+                rc, out = build(w)
+                ok = (rc != 0
+                      and f"detections[{gi}]" in out
+                      and d["event"] in out
+                      and term in out
+                      and "position 8" in out)
+                if not ok:
+                    last = out.strip().splitlines()[-1][:160] if out.strip() \
+                        else f"build.sh exited {rc} with no output"
+                    scope_bad.append((f"detections[{gi}] ({d['event']})",
+                                      term, last))
+                print(f"   detections[{gi}] ({d['event']}) with {term:17s} "
+                      f"{'refused' if ok else 'ACCEPTED'}")
+        for gi, r in enumerate(skel_g["resolutions"]):
+            for term in RESOLVE_FORBIDDEN:
+                scope_total += 1
+                w = fresh_copy(tmp, f"gr{gi}_{term}")
+                sk = json.loads((w / SKEL).read_text())
+                sk["resolutions"][gi]["when"] = f"close > {term}"
+                (w / SKEL).write_text(json.dumps(sk, indent=2))
+                rc, out = build(w)
+                ok = (rc != 0
+                      and f"resolutions[{gi}]" in out
+                      and r["event"] in out
+                      and term in out
+                      and "position 8" in out)
+                if not ok:
+                    last = out.strip().splitlines()[-1][:160] if out.strip() \
+                        else f"build.sh exited {rc} with no output"
+                    scope_bad.append((f"resolutions[{gi}] ({r['event']})",
+                                      term, last))
+                print(f"   resolutions[{gi}] ({r['event']}) with {term:17s} "
+                      f"{'refused' if ok else 'ACCEPTED'}")
+        if scope_bad:
+            detail = "\n".join(
+                f"  {f} using {t!r}: {why}" for f, t, why in scope_bad)
+            say(False, "every out-of-scope term is refused with field, term, position",
+                "a built-in term outside its context was not refused (or the\n"
+                "rejection did not name the field, the term and its position):\n"
+                + detail)
+        else:
+            say(True, f"all {scope_total} out-of-scope term uses are refused",
+                "every detection refused the three resolution-only terms, every\n"
+                "resolution refused the two detection-only terms; each rejection\n"
+                "named the field, the term and its character position")
+
+        # ---------- H. probe shares the plain event logic ----------
+        print()
+        print("H  PINE PROBE - the probe's event-logic block equals the plain file's")
+        print("   block after the three substitutions")
+        w = fresh_copy(tmp, "h")
+        rc, out = build(w)
+        plain_p, probe_p = w / "out" / "sweep_bos.pine", w / "out" / "sweep_bos_probe.pine"
+        if rc != 0 or not probe_p.exists():
+            say(False, "build.sh writes out/sweep_bos_probe.pine", out[-300:])
+        else:
+            def logic_block(text):
+                lines = text.splitlines()
+                i = next(k for k, l in enumerate(lines) if l.startswith("ph = ta.highest("))
+                j = next((k for k in range(i, len(lines))
+                          if lines[k].startswith("var table")), len(lines))
+                return [l for l in lines[i:j]]
+            def trim(b):
+                while b and not b[-1].strip():
+                    b = b[:-1]
+                return b
+            plain_blk = trim(logic_block(plain_p.read_text()))
+            probe_blk = trim(logic_block(probe_p.read_text()))
+            # 1. the four price terms read the replayed candle
+            px = {"open": "cOpen", "high": "cHigh", "low": "cLow", "close": "cClose"}
+            sub = [re.sub(r"\b(open|high|low|close)\b", lambda m: px[m.group(1)], l)
+                   for l in plain_blk]
+            # 2. events stop after the last control candle
+            gi = next(k for k, l in enumerate(sub) if l.startswith("if "))
+            sub[gi] += " and bar_index < nCtl"
+            # 3. f_mark counts and checksums instead of drawing a label
+            ptxt, qtxt = plain_p.read_text(), probe_p.read_text()
+            fm_ok = ("label.new" in ptxt and "label.new" not in qtxt
+                     and "array.set(acc" in qtxt)
+            same = sub == probe_blk and len(plain_blk) > 20 \
+                and any("f_mark(" in l for l in plain_blk)
+            say(same and fm_ok, "probe logic == plain logic after the substitutions",
+                f"{len(plain_blk)} lines compared; f_mark replaced: {fm_ok}" if same and fm_ok else
+                "the probe's event logic has drifted from the plain indicator\n"
+                + next((f"first difference: {a!r} vs {b!r}" for a, b in zip(sub, probe_blk)
+                        if a != b), "block lengths differ or f_mark not replaced"))
 
     return finish()
 

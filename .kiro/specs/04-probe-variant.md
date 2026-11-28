@@ -1,3 +1,13 @@
+> **STATUS (27 Nov 2026)**
+> - Implemented: Pine data-fed probe. `emit_pine.py <skeleton> <out.pine> --probe <bars.tsv>`
+>   replays the control candles from integer arrays and reports a count per event plus two
+>   checksums; `verify/pine_expected.py` prints the same numbers from the Python reference;
+>   `build.sh` writes `out/sweep_bos_probe.pine`; acceptance check H guards against drift.
+>   Not compiled in TradingView here.
+> - Not implemented: Python probe, MQL5 probe, the counts-file format, `verify/probe_compare.py`,
+>   the windowed/time-based counters, and the README/RESULTS.md updates described below.
+> - Tasks: `.kiro/specs/04-probe-variant-tasks.md`
+
 # Spec: generated probe variants and cross-target count verification
 
 ## Problem this addresses

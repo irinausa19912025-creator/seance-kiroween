@@ -19,16 +19,24 @@ Grammar, lowest precedence first:
 
 Primary terms (the only identifiers that are not parameters):
 
-    open, high, low, close      the current bar
-    pool_high, pool_low         extreme of the previous N closed bars
-    entry_high, entry_low       high and low of the bar that opened the pending
-                                observation
-    bars_since_entry            bars elapsed since that bar (integer)
+    open, high, low, close      the current bar                     (everywhere)
+    pool_high, pool_low         extreme of the previous N closed     (detections
+                                bars                                 only)
+    entry_high, entry_low       high and low of the bar that opened  (resolutions
+                                the pending observation               only)
+    bars_since_entry            bars elapsed since that bar          (resolutions
+                                (integer)                             only)
 
 A declared parameter name is also a valid primary. The parser does not know
 which identifiers are parameters, so it builds the tree and a separate validate()
 pass checks every identifier against the built-in terms plus the caller's
 parameter set. Both failures raise SeanceParseError.
+
+The built-in terms are scoped: ``open``, ``high``, ``low`` and ``close`` (and
+declared parameters) are available in every predicate, ``pool_high`` and
+``pool_low`` only in detections, ``entry_high``, ``entry_low`` and
+``bars_since_entry`` only in resolutions. A term used outside its scope is
+rejected exactly like an unknown identifier, with the term and its position.
 """
 
 from __future__ import annotations
@@ -118,6 +126,21 @@ BUILTINS: frozenset = frozenset({
     "entry_high", "entry_low",
     "bars_since_entry",
 })
+
+# Scope of the built-in terms.  "detection" predicates see the pool extremes
+# (the emitters compute ph/pl there); "resolution" predicates see the entry
+# markers of the pending observation (the emitters define them only there).
+# open/high/low/close, like declared parameters, are available everywhere.
+COMMON_TERMS: frozenset = frozenset({"open", "high", "low", "close"})
+DETECTION_TERMS: frozenset = frozenset({"pool_high", "pool_low"})
+RESOLUTION_TERMS: frozenset = frozenset({
+    "entry_high", "entry_low", "bars_since_entry",
+})
+
+SCOPES = {
+    "detection": COMMON_TERMS | DETECTION_TERMS,
+    "resolution": COMMON_TERMS | RESOLUTION_TERMS,
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -269,12 +292,24 @@ def parse(s: str) -> Expr:
     return _Parser(tokenize(s), s).parse()
 
 
-def validate(node: Expr, params: Iterable[str]) -> None:
-    """Confirm every identifier in the tree is a built-in primary or a parameter.
+def validate(node: Expr, params: Iterable[str],
+             scope: str = None) -> None:
+    """Confirm every identifier in the tree is an allowed term or a parameter.
 
-    Raises SeanceParseError naming any unknown identifier and its position.
+    When *scope* is ``"detection"`` or ``"resolution"`` only the built-in terms
+    that belong to that context are accepted; a term from the other context is
+    rejected with its name and position.  When *scope* is ``None`` all nine
+    built-in terms are accepted (backward-compatible).
+
+    Raises SeanceParseError naming any disallowed identifier and its position.
     """
-    _validate(node, BUILTINS | set(params))
+    if scope is None:
+        allowed = BUILTINS | set(params)
+    elif scope in SCOPES:
+        allowed = SCOPES[scope] | set(params)
+    else:
+        raise ValueError(f"unknown scope {scope!r}; expected 'detection' or 'resolution'")
+    _validate(node, allowed)
 
 
 def _validate(node: Expr, allowed: Set[str]) -> None:
@@ -282,6 +317,10 @@ def _validate(node: Expr, allowed: Set[str]) -> None:
         return
     if isinstance(node, Var):
         if node.name not in allowed:
+            # Distinguish scope violations from truly unknown identifiers.
+            if node.name in BUILTINS:
+                raise SeanceParseError(
+                    "term not available in this scope", node.name, node.pos)
             raise SeanceParseError("unknown identifier", node.name, node.pos)
         return
     if isinstance(node, Cmp):
@@ -298,10 +337,15 @@ def _validate(node: Expr, allowed: Set[str]) -> None:
     raise SeanceParseError(f"internal error: unknown AST node {node!r}")
 
 
-def compile_expr(s: str, params: Iterable[str]) -> Expr:
-    """Parse and validate a predicate in one step."""
+def compile_expr(s: str, params: Iterable[str],
+                 scope: str = None) -> Expr:
+    """Parse and validate a predicate in one step.
+
+    *scope* is forwarded to :func:`validate`; pass ``"detection"`` or
+    ``"resolution"`` to enforce term-scoping rules.
+    """
     node = parse(s)
-    validate(node, params)
+    validate(node, params, scope=scope)
     return node
 
 
