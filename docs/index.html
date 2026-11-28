@@ -100,7 +100,7 @@
   <p class="tag">A trading rule is written once, as data. Séance emits it as a Python reference,
      an MQL5 expert and a TradingView Pine v6 indicator, then compares the event streams
      candle by candle. On the synthetic example shipped here, Python and MQL5 matched on all
-     618 events; Pine was checked by hand, by event counts. The report is the product.</p>
+     618 events; Pine is checked in TradingView by counts and checksums on the same candles. The report is the product.</p>
   <div class="targets">
     <span class="chip">target <b>Python</b></span>
     <span class="chip">target <b>MQL5</b></span>
@@ -144,8 +144,8 @@
             run on these candles in your browser.</li>
         <li><b>Recorded, not re-run here:</b> the MQL5 side. MetaTrader 5 does not run in a browser,
             so the event stream of the real terminal run is shipped as a file and compared against.</li>
-        <li><b>Checked by hand, once:</b> Pine. TradingView runs Pine only on its own platform, so the
-            emitted Pine was compiled there and its counters read manually.</li>
+        <li><b>Checked in TradingView, read by hand:</b> Pine. The generated probe replays these candles inside
+            TradingView and shows counts and two checksums; they matched the Python reference.</li>
         <li><b>Not claimed:</b> that any two implementations of any rule agree, or that the rule is
             profitable. The candles are synthetic and carry no market data.</li>
       </ul>

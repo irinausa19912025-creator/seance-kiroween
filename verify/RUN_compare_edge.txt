@@ -1,0 +1,12 @@
+SEANCE COMPARE  python reference vs mql5
+  bars    2000  from edge_bars.tsv  (header row skipped)
+  python  505 events
+  mql5    505 events  from edge_mql5_events.tsv
+
+SWEEP ACCOUNTING: 1 sweep(s) ended with no resolution event.
+  A new sweep replaced a pending one, so the observation was discarded.
+    orphaned  2024.02.01 07:00  SWEEP_HIGH
+  This is a property of the rule, identical in all targets, so the
+  comparison below cannot see it. It is reported separately on purpose.
+
+VERDICT: AGREE - python and mql5 emit the same 505 events, in the same order, on the same bar times.

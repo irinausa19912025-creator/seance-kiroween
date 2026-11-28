@@ -54,4 +54,15 @@ The repository source and the file that was compiled are byte-identical.
 
 Synthetic candles prove that the generated implementations agree with each
 other. They say nothing about behaviour on real market data, and nothing about
-whether the rule is profitable. The Pine target is not covered by this example.
+whether the rule is profitable. The Pine target is checked on these same candles through the generated probe
+(`out/sweep_bos_probe.pine`), by counts and checksums: see `verify/RESULTS.md`.
+
+## Second set: edge cases
+
+```
+python3 demo/make_edge_bars.py demo/edge_bars.tsv 2000 20261127
+python3 verify/compare.py demo/edge_bars.tsv demo/edge_mql5_events.tsv
+```
+
+Expected: `AGREE - python and mql5 emit the same 505 events`. This set contains 28 candles that
+sweep both ends of the pool at once; `edge_mql5_events.tsv` is the recorded MetaTrader 5 run.
